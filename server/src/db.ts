@@ -1,7 +1,8 @@
+import './node-version.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import { defaultSettings } from './config.js';
 import type { Conversation, MemoryFact, Message, OllamaMessage, Part, Routine, Settings } from './types.js';
 
@@ -27,7 +28,7 @@ interface RoutineRow {
 }
 
 export class AppDatabase {
-  constructor(private readonly db: Database.Database) {}
+  constructor(private readonly db: DatabaseSync) {}
 
   getSettings(): Settings {
     const rows = this.db.prepare('SELECT key, value FROM settings').all() as { key: string; value: string }[];
@@ -134,7 +135,7 @@ export class AppDatabase {
   listMessages(conversationId: string): Message[] {
     const rows = this.db
       .prepare('SELECT id, conversation_id, role, parts, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at ASC, rowid ASC')
-      .all(conversationId) as MessageRow[];
+      .all(conversationId) as unknown as MessageRow[];
     return rows.map((row) => ({
       id: row.id,
       conversationId: row.conversation_id,
@@ -190,7 +191,7 @@ export class AppDatabase {
   }
 
   listRoutines(): Routine[] {
-    const rows = this.db.prepare('SELECT * FROM routines ORDER BY created_at DESC').all() as RoutineRow[];
+    const rows = this.db.prepare('SELECT * FROM routines ORDER BY created_at DESC').all() as unknown as RoutineRow[];
     return rows.map(mapRoutine);
   }
 
@@ -270,9 +271,9 @@ function mapRoutine(row: RoutineRow): Routine {
 
 export function openDatabase(file: string): AppDatabase {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const db = new Database(file);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL');
+  db.exec('PRAGMA foreign_keys = ON');
   db.exec(`
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,

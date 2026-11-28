@@ -8,9 +8,11 @@ Diddlerrr is a personal AI assistant that runs on your PC and talks to [Ollama](
 
 ## What you need
 
-- Windows 10 or 11
-- [Node.js 20+](https://nodejs.org) (the LTS installer is fine)
+- Windows 10 or 11, or Termux on Android
+- [Node.js 22.5 or newer](https://nodejs.org) (the current 22 LTS installer is the one to use)
 - [Ollama for Windows](https://ollama.com/download)
+
+Node 22.5 is the minimum because the database is Node's built-in SQLite (`node:sqlite`). Nothing in this project is compiled. You do not need Visual Studio, Python, or `node-gyp`.
 
 The assistant binds to every network interface on port **8787**, so a phone on the same Wi-Fi can open it. Ollama itself can stay on `localhost`.
 
@@ -28,16 +30,22 @@ The assistant binds to every network interface on port **8787**, so a phone on t
 
 2. Leave Ollama on its default address, `http://localhost:11434`. Diddlerrr runs on the same PC and calls that address for you. Set `OLLAMA_HOST=0.0.0.0` only if some *other* program on the network must call Ollama directly. The phone does not need that. It only needs port 8787.
 
-3. In this folder:
+3. Install Node.js 22.5 or newer from https://nodejs.org if `node -v` is older than that. Node 22.23 and Node 26 both work. Close and reopen the terminal after installing so `node` is on the PATH.
+
+4. In this folder:
 
    ```bat
    npm install
    npm start
    ```
 
-   Or double-click `start.bat`. That installs dependencies the first time, builds the app, and starts it.
+   Or double-click `start.bat`. That checks the Node version, installs dependencies when `node_modules\vite` is missing, builds the app, and starts it. The window stays open if install or startup fails, so you can read the message.
 
-4. The terminal prints a local URL, the Wi-Fi URL, and a QR code. On this PC open `http://127.0.0.1:8787`. In Settings, confirm the model you pulled.
+   If an older attempt died while compiling `better-sqlite3`, delete the `node_modules` folder and run `npm install` again. That package is gone. The new install does not compile anything.
+
+5. The terminal prints a local URL, the Wi-Fi URL, and a QR code. On this PC open `http://127.0.0.1:8787`. In Settings, confirm the model you pulled.
+
+Node prints an experimental warning for its built-in SQLite. Diddlerrr hides that warning. The calls it uses (`DatabaseSync`) have been in Node since 22.5.
 
 The first `npm start` compiles the interface, so give it a minute. Later starts compile it again so the page matches the code.
 
@@ -55,6 +63,17 @@ If the phone cannot connect, add an inbound rule for TCP **8787** on the private
 4. To install it: Chrome menu → **Install app** or **Add to Home screen**. It is a PWA, so it opens full screen and works like a home-screen app. It still needs the PC to be awake and the bot to be running.
 
 A PIN is optional. Turn it on in Settings if other people share the Wi-Fi. The hash is stored only in the local database.
+
+## Termux
+
+The same install works in Termux on Android, because there is no native addon to compile.
+
+1. `pkg update && pkg install nodejs`
+2. `node -v` must print 22.5 or newer. If Termux's Node is older, install a current build from https://nodejs.org (the ARM64 Linux tarball works in Termux) and put it on your PATH.
+3. `cd` into this project, then `npm install` and `npm start`.
+4. Open `http://127.0.0.1:8787` in the phone browser.
+
+Ollama still has to be running somewhere the phone can reach. On the PC that is `http://localhost:11434`. From Termux, set `OLLAMA_URL` to the PC's Wi-Fi address, and on the PC set `OLLAMA_HOST=0.0.0.0` so Ollama accepts that connection. The usual setup is still the PC running both Ollama and Diddlerrr, with the phone only opening the page.
 
 ## What it can do
 
