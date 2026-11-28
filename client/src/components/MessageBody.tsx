@@ -1,0 +1,185 @@
+import { useState, type ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import type { Components } from 'react-markdown';
+import rehypeHighlight from 'rehype-highlight';
+import remarkGfm from 'remark-gfm';
+import type { Part } from '../types';
+
+const LABELS: Record<string, string> = {
+  list_files: 'List files',
+  read_file: 'Read file',
+  write_file: 'Write file',
+  run_shell: 'Shell',
+  web_search: 'Web search',
+  fetch_page: 'Fetch page',
+  remember: 'Remember',
+  recall: 'Recall',
+  create_routine: 'Create routine',
+  list_routines: 'List routines',
+  delete_routine: 'Delete routine',
+  calculate: 'Calculate',
+  get_time: 'Time',
+};
+
+const markdownComponents: Components = {
+  a({ href, children }) {
+    return (
+      <a href={href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    );
+  },
+  pre({ children }) {
+    return <CodeBlock>{children}</CodeBlock>;
+  },
+};
+
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="codeblock">
+      <button
+        type="button"
+        className="code-copy"
+        onClick={(event) => {
+          const pre = event.currentTarget.parentElement?.querySelector('pre');
+          void navigator.clipboard.writeText(pre?.innerText ?? '').then(() => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1200);
+          });
+        }}
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+      <pre>{children}</pre>
+    </div>
+  );
+}
+
+function statusLabel(status: string): string {
+  if (status === 'running') return 'Running';
+  if (status === 'awaiting_approval') return 'Waiting for you';
+  if (status === 'ok') return 'Done';
+  if (status === 'denied') return 'Denied';
+  if (status === 'error') return 'Failed';
+  if (status === 'approved') return 'Approved';
+  if (status === 'pending') return 'Needs you';
+  return status;
+}
+
+export function MessageBody({
+  parts,
+  live,
+  onDecide,
+}: {
+  parts: Part[];
+  live?: boolean;
+  onDecide?: (id: string, approved: boolean) => void;
+}) {
+  const lastText = [...parts].reverse().findIndex((part) => part.type === 'text');
+  const lastTextIndex = lastText === -1 ? -1 : parts.length - 1 - lastText;
+  return (
+    <div className="parts">
+      {parts.map((part, index) => {
+        if (part.type === 'text') {
+          const caret = live && index === lastTextIndex;
+          return (
+            <div key={`text-${index}`} className={caret ? 'md caret' : 'md'}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={markdownComponents}>
+                {part.text || (caret ? ' ' : '')}
+              </ReactMarkdown>
+            </div>
+          );
+        }
+        if (part.type === 'thinking') return <Thinking key={`think-${index}`} text={part.text} />;
+        if (part.type === 'tool') return <ToolCard key={part.id || index} part={part} />;
+        return <ApprovalCard key={part.id} part={part} live={live} onDecide={onDecide} />;
+      })}
+      {live && !parts.some((part) => part.type === 'text') ? <div className="md caret waiting"> </div> : null}
+    </div>
+  );
+}
+
+function Thinking({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="tool-card thinking">
+      <button type="button" className="tool-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <span>Thinking</span>
+        <span className="status faint">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open ? <pre className="tool-body">{text}</pre> : null}
+    </div>
+  );
+}
+
+function ToolCard({ part }: { part: Extract<Part, { type: 'tool' }> }) {
+  const interesting = part.status === 'error' || part.status === 'running' || part.status === 'awaiting_approval';
+  const [open, setOpen] = useState(interesting);
+  const args = JSON.stringify(part.args ?? {}, null, 2);
+  return (
+    <div className={`tool-card status-${part.status}`}>
+      <button type="button" className="tool-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <span className="tool-name">{LABELS[part.name] ?? part.name}</span>
+        <span className={`status status-${part.status}`}>{statusLabel(part.status)}</span>
+        <span className="chevron" aria-hidden="true">
+          {open ? '▾' : '▸'}
+        </span>
+      </button>
+      {open ? (
+        <div className="tool-body">
+          {args !== '{}' ? <pre>{args}</pre> : null}
+          {part.result ? <pre>{part.result}</pre> : <p className="hint">Waiting for the result.</p>}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ApprovalCard({
+  part,
+  onDecide,
+}: {
+  part: Extract<Part, { type: 'approval' }>;
+  live?: boolean;
+  onDecide?: (id: string, approved: boolean) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const pending = part.status === 'pending';
+  return (
+    <div className={`approval status-${part.status}`}>
+      <div className="approval-top">
+        <strong>{part.title}</strong>
+        <span className={`status status-${part.status}`}>{statusLabel(part.status)}</span>
+      </div>
+      <pre>{part.detail}</pre>
+      {pending ? (
+        <div className="approval-actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              onDecide?.(part.id, false);
+            }}
+          >
+            Deny
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              onDecide?.(part.id, true);
+            }}
+          >
+            Approve
+          </button>
+        </div>
+      ) : null}
+      {part.status === 'denied' ? <p className="hint">You denied this.</p> : null}
+    </div>
+  );
+}
