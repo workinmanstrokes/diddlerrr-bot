@@ -13,6 +13,63 @@ export function parseRepo(input: string): RepoRef {
   return { owner: parts[0], repo: parts[1] };
 }
 
+export const DEFAULT_GITHUB_ORG = 'workinmanstrokes';
+
+const REPO_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
+
+export interface RepoCreatePlan {
+  endpoint: string;
+  body: { name: string; description?: string; private: boolean; auto_init: boolean };
+  summary: string;
+}
+
+export function planRepositoryCreate(input: {
+  name: string;
+  description?: string;
+  private?: boolean;
+  visibility?: string;
+  readme?: boolean;
+  org?: string;
+}): RepoCreatePlan {
+  const name = input.name.trim();
+  if (!REPO_NAME.test(name)) throw new Error('That repository name is not allowed. Use letters, numbers, dots, hyphens, or underscores.');
+  const orgRaw = (input.org ?? DEFAULT_GITHUB_ORG).trim() || DEFAULT_GITHUB_ORG;
+  const asUser = /^(user|me)$/i.test(orgRaw);
+  let isPrivate = input.private !== false;
+  if (typeof input.visibility === 'string' && input.visibility.trim()) {
+    const visibility = input.visibility.trim().toLowerCase();
+    if (visibility !== 'private' && visibility !== 'public') throw new Error('Visibility must be private or public.');
+    isPrivate = visibility !== 'public';
+  }
+  const description = input.description?.trim();
+  const body = {
+    name,
+    ...(description ? { description } : {}),
+    private: isPrivate,
+    auto_init: Boolean(input.readme),
+  };
+  const kind = isPrivate ? 'private' : 'public';
+  const readme = body.auto_init ? ' with a README' : '';
+  if (asUser) {
+    return {
+      endpoint: '/user/repos',
+      body,
+      summary: `Create a ${kind} repository named ${name} under your GitHub account${readme}.`,
+    };
+  }
+  if (!/^[\w.-]+$/.test(orgRaw)) throw new Error('That organization name is not valid.');
+  return {
+    endpoint: `/orgs/${orgRaw}/repos`,
+    body,
+    summary: `Create a ${kind} repository ${orgRaw}/${name}${readme}${description ? `\n${description}` : ''}.`,
+  };
+}
+
+export function explainRepoCreateError(status: number): string | null {
+  if (status !== 401 && status !== 403 && status !== 404) return null;
+  return 'The token cannot create this repository. A fine-grained token needs Administration: Read and write for repositories. Creating it under an organization also needs that organization selected as the resource owner. Creating it under your user needs the resource owner set to your user.';
+}
+
 export function assertBranchName(name: string, defaultBranch?: string): string {
   const branch = name.trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,120}$/.test(branch) || branch.includes('..') || branch.endsWith('/') || branch.includes('//')) {

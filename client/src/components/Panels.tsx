@@ -343,7 +343,7 @@ function GitHubSection({
         Paste a fine-grained personal access token. It stays on this machine, in the OS keychain when that is available, otherwise in an encrypted file. It is never sent to the model.
       </p>
       <p className="hint">
-        Repository access: Contents read and write, Issues read and write, Pull requests read and write. Metadata is included automatically. Choose the repositories the token may see.
+        Repository access: Contents read and write, Issues read and write, Pull requests read and write, and Administration read and write so it can create repositories. Metadata is included automatically. For a new repo under an organization, select that organization as the resource owner. For a repo on your user, set the resource owner to your user.
       </p>
       {configured ? (
         <p>

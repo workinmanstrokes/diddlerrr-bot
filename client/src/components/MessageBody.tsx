@@ -32,6 +32,7 @@ const LABELS: Record<string, string> = {
   github_read_pull: 'Pull request',
   github_create_branch: 'Branch',
   github_commit_files: 'Commit',
+  github_create_repo: 'New repo',
   github_open_pull: 'Open PR',
   github_comment: 'Comment',
   github_merge_pull: 'Merge',

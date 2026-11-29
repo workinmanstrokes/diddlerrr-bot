@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { imageSize } from '../src/files/describe.js';
 import { extractPdfText } from '../src/files/describe.js';
 import { assertAllowedRoot, isSystemPath, resolveInFolders } from '../src/files/sandbox.js';
-import { assertBranchName, parseRepo } from '../src/github/api.js';
+import { assertBranchName, explainRepoCreateError, parseRepo, planRepositoryCreate } from '../src/github/api.js';
 import { redactSecrets } from '../src/redact.js';
 import { openSecret, sealSecret } from '../src/secrets.js';
 import { gitPushRefusal } from '../src/tools/shell.js';
@@ -64,6 +64,25 @@ describe('github guards', () => {
     expect(gitPushRefusal('git push --force origin feature')).toMatch(/force-push/);
     expect(gitPushRefusal('git push origin main')).toMatch(/default branch/);
     expect(gitPushRefusal('git status')).toBeNull();
+  });
+
+  it('plans a private workinmanstrokes repo and explains a missing Administration permission', () => {
+    const plan = planRepositoryCreate({ name: 'field-notes', description: 'Daily notes', readme: true });
+    expect(plan.endpoint).toBe('/orgs/workinmanstrokes/repos');
+    expect(plan.body).toMatchObject({ name: 'field-notes', private: true, auto_init: true, description: 'Daily notes' });
+    expect(plan.summary).toContain('workinmanstrokes/field-notes');
+    expect(plan.summary).not.toMatch(/ghp_|github_pat_|Bearer /);
+
+    const userPlan = planRepositoryCreate({ name: 'scratch', org: 'user', visibility: 'public' });
+    expect(userPlan.endpoint).toBe('/user/repos');
+    expect(userPlan.body.private).toBe(false);
+    expect(userPlan.body.auto_init).toBe(false);
+
+    expect(() => planRepositoryCreate({ name: '../evil' })).toThrow(/not allowed/);
+    const explained = explainRepoCreateError(403);
+    expect(explained).toMatch(/Administration: Read and write/);
+    expect(explained).toMatch(/resource owner/);
+    expect(explainRepoCreateError(422)).toBeNull();
   });
 });
 
