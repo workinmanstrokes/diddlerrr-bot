@@ -19,6 +19,23 @@ const LABELS: Record<string, string> = {
   delete_routine: 'Delete routine',
   calculate: 'Calculate',
   get_time: 'Time',
+  search_files: 'Search files',
+  move_file: 'Move',
+  delete_file: 'Delete',
+  github_list_repos: 'GitHub repos',
+  github_read_file: 'GitHub file',
+  github_list_tree: 'GitHub tree',
+  github_search_code: 'GitHub search',
+  github_list_issues: 'Issues',
+  github_read_issue: 'Issue',
+  github_list_pulls: 'Pull requests',
+  github_read_pull: 'Pull request',
+  github_create_branch: 'Branch',
+  github_commit_files: 'Commit',
+  github_open_pull: 'Open PR',
+  github_comment: 'Comment',
+  github_merge_pull: 'Merge',
+  git_clone_or_pull: 'Git',
 };
 
 const markdownComponents: Components = {
@@ -78,8 +95,18 @@ export function MessageBody({
 }) {
   const lastText = [...parts].reverse().findIndex((part) => part.type === 'text');
   const lastTextIndex = lastText === -1 ? -1 : parts.length - 1 - lastText;
+  const tools = parts.filter((part): part is Extract<Part, { type: 'tool' }> => part.type === 'tool');
   return (
     <div className="parts">
+      {tools.length ? (
+        <div className="activity" aria-label="Tool activity">
+          {tools.map((tool) => (
+            <span key={tool.id} className={`activity-chip status-${tool.status}`}>
+              {LABELS[tool.name] ?? tool.name}
+            </span>
+          ))}
+        </div>
+      ) : null}
       {parts.map((part, index) => {
         if (part.type === 'text') {
           const caret = live && index === lastTextIndex;

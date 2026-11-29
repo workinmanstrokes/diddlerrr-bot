@@ -8,6 +8,8 @@ import { createTools } from '../tools/registry.js';
 import { currentTime } from '../tools/time.js';
 import { validateCron } from '../tools/cron.js';
 import type { Message, OllamaClient, OllamaMessage, Part, ToolContext } from '../types.js';
+import { redactSecrets } from '../redact.js';
+import { readGithubToken } from '../secrets.js';
 import { clip, isAbort, trimHistory } from '../util.js';
 
 export interface TurnInput {
@@ -42,6 +44,7 @@ export async function executeTurn(input: TurnInput): Promise<TurnResult> {
   const system = buildSystemPrompt({
     persona: settings.persona,
     workspace: settings.workspace,
+    folders: settings.allowedFolders,
     facts: facts.map((fact) => fact.content),
     now: safeNow(),
   });
@@ -72,14 +75,17 @@ export async function executeTurn(input: TurnInput): Promise<TurnResult> {
 
   const context: ToolContext = {
     workspace: settings.workspace,
+    folders: settings.allowedFolders,
+    readGithubToken,
     unattended: input.unattended,
     signal: input.signal,
     async requestApproval(request) {
       if (input.unattended || !input.approvals) return false;
       flushText();
       const id = randomUUID();
-      parts.push({ type: 'approval', id, title: request.title, detail: request.detail, status: 'pending' });
-      input.onApproval?.({ id, title: request.title, detail: request.detail });
+      const detail = redactSecrets(request.detail);
+      parts.push({ type: 'approval', id, title: request.title, detail, status: 'pending' });
+      input.onApproval?.({ id, title: request.title, detail });
       const approved = await input.approvals.wait(id, input.signal);
       const part = parts.find((item) => item.type === 'approval' && item.id === id);
       if (part && part.type === 'approval') part.status = approved ? 'approved' : 'denied';

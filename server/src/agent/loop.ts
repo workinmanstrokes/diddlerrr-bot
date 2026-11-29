@@ -1,3 +1,4 @@
+import { redactSecrets, redactUnknown } from '../redact.js';
 import type { AgentEvent, NormalizedCall, OllamaClient, OllamaMessage, Tool, ToolContext } from '../types.js';
 import { clip, isAbort } from '../util.js';
 
@@ -69,7 +70,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
       input.messages.push({
         role: 'tool',
         tool_name: call.name,
-        content: outcome.output,
+        content: redactSecrets(outcome.output),
       });
     }
   }
@@ -87,7 +88,7 @@ async function executeCall(
   onEvent: ((event: AgentEvent) => void) | undefined,
   signal: AbortSignal | undefined,
 ): Promise<{ kind: 'aborted' } | { kind: 'output'; output: string }> {
-  onEvent?.({ type: 'tool_start', id: call.id, name: call.name, args: call.arguments });
+  onEvent?.({ type: 'tool_start', id: call.id, name: call.name, args: redactUnknown(call.arguments) });
   const tool = byName.get(call.name);
   if (!tool) {
     const output = `Unknown tool "${call.name}".`;
@@ -97,20 +98,20 @@ async function executeCall(
   try {
     if (signal?.aborted) return { kind: 'aborted' };
     const result = await tool.run(call.arguments, context);
-    const output = clip(result.output);
+    const output = redactSecrets(clip(result.output));
     onEvent?.({
       type: 'tool_end',
       id: call.id,
       name: call.name,
-      args: call.arguments,
+      args: redactUnknown(call.arguments),
       result: output,
       status: result.status,
     });
     return { kind: 'output', output };
   } catch (error) {
     if (isAbort(error) || signal?.aborted) return { kind: 'aborted' };
-    const output = error instanceof Error ? error.message : 'Tool failed.';
-    onEvent?.({ type: 'tool_end', id: call.id, name: call.name, args: call.arguments, result: output, status: 'error' });
+    const output = redactSecrets(error instanceof Error ? error.message : 'Tool failed.');
+    onEvent?.({ type: 'tool_end', id: call.id, name: call.name, args: redactUnknown(call.arguments), result: output, status: 'error' });
     return { kind: 'output', output };
   }
 }

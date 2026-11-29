@@ -1,5 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
+import { isSystemPath } from './files/sandbox.js';
 import type { Settings } from './types.js';
 
 export const DEFAULT_PERSONA = [
@@ -21,11 +22,26 @@ export function defaultSettings(): Settings {
     model: process.env.DIDDLERRR_MODEL?.trim() || '',
     temperature: 0.7,
     workspace: process.env.DIDDLERRR_WORKSPACE?.trim() || path.join(os.homedir(), 'Diddlerrr'),
+    allowedFolders: [],
     persona: DEFAULT_PERSONA,
     maxSteps: 8,
     pinEnabled: false,
     pinHash: '',
+    githubLogin: '',
   };
+}
+
+export function safeFolders(folders: string[], fallback: string): string[] {
+  const cleaned = folders.map((folder) => folder.trim()).filter(Boolean);
+  const source = cleaned.length ? cleaned : [fallback];
+  const allowed = source.filter((folder) => {
+    try {
+      return !isSystemPath(path.resolve(folder));
+    } catch {
+      return false;
+    }
+  });
+  return allowed.length ? allowed : [fallback];
 }
 
 export function publicSettings(settings: Settings) {
@@ -34,8 +50,10 @@ export function publicSettings(settings: Settings) {
     model: settings.model,
     temperature: settings.temperature,
     workspace: settings.workspace,
+    allowedFolders: settings.allowedFolders,
     persona: settings.persona,
     maxSteps: settings.maxSteps,
     pinEnabled: settings.pinEnabled,
+    githubLogin: settings.githubLogin,
   };
 }

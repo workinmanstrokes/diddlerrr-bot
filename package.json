@@ -5,7 +5,7 @@
   "description": "Diddlerrr Bot — a local personal AI assistant powered by Ollama.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.5"
   },
   "scripts": {
     "start": "npm run build:client && tsx server/src/index.ts",
@@ -22,7 +22,6 @@
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/outfit": "^5.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "better-sqlite3": "^13.2.0",
     "fastify": "^5.12.8",
     "highlight.js": "^11.12.0",
     "node-cron": "^4.6.0",
@@ -38,8 +37,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@resvg/resvg-js": "^2.6.2",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "@types/node-cron": "^3.0.11",
     "@types/react": "^19.3.3",

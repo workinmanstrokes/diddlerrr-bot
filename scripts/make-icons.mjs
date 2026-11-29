@@ -1,5 +1,14 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { Resvg } from '@resvg/resvg-js';
+
+let Resvg;
+try {
+  ({ Resvg } = await import('@resvg/resvg-js'));
+} catch {
+  console.error('The PWA icons are already in client/public.');
+  console.error('Regenerating them needs @resvg/resvg-js, which is a native module and is not installed by npm install.');
+  console.error('Install that package yourself only if you want to redraw the icons.');
+  process.exit(1);
+}
 
 const mark = readFileSync(new URL('../client/public/favicon.svg', import.meta.url), 'utf8');
 

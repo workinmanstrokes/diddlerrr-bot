@@ -3,6 +3,8 @@ export interface Settings {
   model: string;
   temperature: number;
   workspace: string;
+  allowedFolders: string[];
+  githubLogin: string;
   persona: string;
   maxSteps: number;
   pinEnabled: boolean;

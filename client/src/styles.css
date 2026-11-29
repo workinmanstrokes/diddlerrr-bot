@@ -271,6 +271,20 @@ button { cursor: pointer; }
   font-size: 12px;
 }
 
+.activity { display: flex; flex-wrap: wrap; gap: 6px; }
+.activity-chip {
+  font-size: 12px;
+  border-radius: 999px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+}
+.activity-chip.status-ok { color: var(--good); border-color: rgba(61, 206, 151, 0.35); }
+.activity-chip.status-error, .activity-chip.status-denied { color: var(--bad); }
+.activity-chip.status-running, .activity-chip.status-awaiting_approval { color: var(--accent-2); }
+.folder-row, .preset-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.folder-row code { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .tool-card, .approval {
   border: 1px solid var(--line);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.015));
