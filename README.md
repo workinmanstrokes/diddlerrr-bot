@@ -81,8 +81,10 @@ The model calls tools, sees the result, and keeps going until it has an answer o
 
 | Tool | Notes |
 | --- | --- |
-| List / read / write files | Only inside the workspace folder. Writes wait for Approve or Deny. |
-| Shell | PowerShell on Windows, bash elsewhere. `pwd`, `ls`, `dir`, `Get-ChildItem`, `Get-Content`, `git status`, `git diff`, `git log`, and version checks run immediately. Anything else, including command chaining, waits for approval. |
+| List / read / search files | Any folder you allow in Settings. Reads do not ask. PDFs return extracted text. Images return type and dimensions. |
+| Write / move / delete | Same folders. Each one shows an approval card with a diff or a preview. The allowed folder itself cannot be deleted. |
+| Shell | PowerShell on Windows, bash elsewhere. `pwd`, `ls`, `dir`, `Get-ChildItem`, `Get-Content`, `git status`, `git diff`, `git log`, and version checks run immediately. Anything else waits for approval. Force-push and a push to `main` or `master` are refused. |
+| GitHub | Fine-grained personal access token saved in Settings. List repos, read files and trees, search code, read issues and pull requests, create a branch, commit, open a pull request, and comment. Commits never land on the default branch. Merging asks in the chat. Clone and pull land in an allowed folder and ask first. |
 | Web search and fetch | DuckDuckGo's HTML results and a plain-text read of a public page. No API key. |
 | Remember / recall | Short facts saved in SQLite. Relevant ones are added to the system prompt. |
 | Routines | A 5-field cron schedule runs a saved prompt and posts the reply into that routine's chat. Scheduled runs cannot approve shell commands or file writes; do those from the chat. |
@@ -97,7 +99,7 @@ Approve and Deny show up as a card in the chat. Closing the page or pressing Sto
 | App | `http://0.0.0.0:8787` |
 | Ollama | `http://localhost:11434` |
 | Database | `data/diddlerrr.db` in this folder |
-| Workspace | `C:\Users\<you>\Diddlerrr` |
+| Folders | The list in Settings. Starts as `C:\Users\<you>\Diddlerrr` until you add Documents, Desktop, Downloads, or a custom path. |
 
 Environment variables, all optional:
 
@@ -111,6 +113,19 @@ Environment variables, all optional:
 | `DIDDLERRR_DATA` | Folder for the SQLite file. |
 
 Saved settings win over the environment the next time that value is read.
+
+## Files and GitHub
+
+In Settings, **Files** is the list of folders Diddlerrr may touch. Presets are Documents, Desktop, and Downloads. On Termux, after `termux-setup-storage`, those presets point at `~/storage/documents`, `~/storage/shared` (`/storage/emulated/0`), and `~/storage/downloads`. A custom path works too. System folders such as `C:\Windows` or `/etc` are rejected. Reads are immediate. A write shows a diff, and a move or delete shows a preview, before anything changes.
+
+**GitHub** takes a fine-grained personal access token from GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens. Give it access to the repositories you want, with:
+
+- Contents: Read and write
+- Issues: Read and write
+- Pull requests: Read and write
+- Metadata: Read (GitHub adds this automatically)
+
+The token is stored in Windows Credential Manager when that is available. Otherwise it is encrypted in `data/github.token`, with the key in `data/secret.key`. It is not written into the chat database, logs, or the prompt sent to the model. Use **Test connection** to confirm the account. Clone and pull still ask for approval, and the card does not show the token. Diddlerrr will not commit to the default branch, force-push, or merge a pull request unless you approve that merge in the chat.
 
 ## Develop
 

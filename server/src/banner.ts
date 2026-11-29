@@ -37,7 +37,7 @@ export function printBanner(input: { port: number; model: string; workspace: str
   }
   console.log(`  Ollama      ${input.ollamaUrl} ${input.ollamaUp ? '(reachable)' : '(not reachable yet)'}`);
   console.log(`  Model       ${input.model || 'not selected yet — choose one in Settings'}`);
-  console.log(`  Workspace   ${input.workspace}`);
+  console.log(`  Folders     ${input.workspace}`);
   console.log('');
   console.log('  Scan with the phone camera. The phone must be on the same Wi-Fi.');
   console.log('');

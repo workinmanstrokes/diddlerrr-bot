@@ -11,12 +11,13 @@ const host = DEFAULT_HOST;
 const db = openDatabase(path.join(dataDir(), 'diddlerrr.db'));
 const settings = db.getSettings();
 
-try {
-  ensureWorkspace(settings.workspace);
-} catch (error) {
-  console.error(`Could not create the workspace folder at ${settings.workspace}`);
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
+for (const folder of settings.allowedFolders) {
+  try {
+    ensureWorkspace(folder);
+  } catch (error) {
+    console.error(`Could not create ${folder}`);
+    console.error(error instanceof Error ? error.message : error);
+  }
 }
 
 const app = await buildApp({ db });
@@ -33,7 +34,7 @@ const ollamaUp = await pingOllama(settings.ollamaUrl);
 printBanner({
   port,
   model: settings.model,
-  workspace: settings.workspace,
+  workspace: settings.allowedFolders.join(', '),
   ollamaUrl: settings.ollamaUrl,
   ollamaUp,
 });

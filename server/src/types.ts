@@ -3,10 +3,12 @@ export interface Settings {
   model: string;
   temperature: number;
   workspace: string;
+  allowedFolders: string[];
   persona: string;
   maxSteps: number;
   pinEnabled: boolean;
   pinHash: string;
+  githubLogin: string;
 }
 
 export type PublicSettings = Omit<Settings, 'pinHash'>;
@@ -114,6 +116,8 @@ export interface ApprovalRequest {
 
 export interface ToolContext {
   workspace: string;
+  folders?: string[];
+  readGithubToken?: () => Promise<string | null>;
   unattended: boolean;
   signal?: AbortSignal;
   requestApproval: (input: ApprovalRequest) => Promise<boolean>;

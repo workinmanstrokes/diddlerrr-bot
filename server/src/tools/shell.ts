@@ -12,6 +12,14 @@ const READ_ONLY_HEAD = /^(pwd|whoami|hostname|date|ver|cls|clear|ls|dir|echo|typ
 const VERSION_BIN = /^(node|npm|pnpm|yarn|python|python3|py|ollama)$/i;
 const GIT_READ = /^(status|diff|log|branch|show|rev-parse)$/i;
 
+export function gitPushRefusal(command: string): string | null {
+  if (!/\bgit\s+push\b/i.test(command)) return null;
+  if (/--force(?:-with-lease)?|\s-f\b/i.test(command)) return 'Refusing to force-push.';
+  if (/\b(main|master)\b/i.test(command)) return 'Refusing to push to the default branch.';
+  if (/^\s*git\s+push(?:\s+\S+)?\s*$/i.test(command)) return 'Refusing a push that does not name a non-default branch.';
+  return null;
+}
+
 export function assessCommand(command: string): CommandAssessment {
   const cmd = command.trim();
   if (!cmd) return { safe: false, reason: 'Empty command' };

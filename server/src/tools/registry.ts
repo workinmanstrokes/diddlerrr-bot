@@ -1,9 +1,11 @@
+import path from 'node:path';
 import type { Tool, ToolContext, ToolResult } from '../types.js';
 import { argString } from '../util.js';
 import { calculate, formatResult } from './calc.js';
 import { validateCron } from './cron.js';
-import { ensureWorkspace, listFiles, readFileInWorkspace, writeFileInWorkspace } from './files.js';
-import { assessCommand, runShell } from './shell.js';
+import { ensureWorkspace, deletePath, deletePreview, listFiles, movePath, movePreview, readAllowedFile, searchFiles, writeFileAt, writePreview } from './files.js';
+import { createGithubTools } from './github-tools.js';
+import { assessCommand, gitPushRefusal, runShell } from './shell.js';
 import { currentTime } from './time.js';
 import { fetchPage, formatHits, searchWeb } from './web.js';
 
@@ -17,9 +19,8 @@ async function gate(ctx: ToolContext, title: string, detail: string): Promise<To
   return null;
 }
 
-function preview(text: string, max = 700): string {
-  const value = text.length > max ? `${text.slice(0, max)}\n…` : text;
-  return value;
+function foldersOf(ctx: ToolContext): string[] {
+  return ctx.folders?.length ? ctx.folders : [ctx.workspace];
 }
 
 export function createTools(): Tool[] {
@@ -27,43 +28,83 @@ export function createTools(): Tool[] {
     {
       definition: fn(
         'list_files',
-        'List files and folders inside the workspace. Optional path is relative to the workspace.',
-        { path: { type: 'string', description: 'Folder relative to the workspace. Omit for the workspace root.' } },
+        'List files and folders in an allowed folder. Use a full path, or a path relative to the only allowed folder.',
+        { path: { type: 'string', description: 'Folder to list. Full path inside an allowed folder.' } },
       ),
       async run(args, ctx) {
-        ensureWorkspace(ctx.workspace);
-        return { output: listFiles(ctx.workspace, argString(args, 'path')), status: 'ok' };
+        return { output: listFiles(foldersOf(ctx), argString(args, 'path') || '.'), status: 'ok' };
       },
     },
     {
       definition: fn(
         'read_file',
-        'Read a text file inside the workspace.',
-        { path: { type: 'string', description: 'File relative to the workspace.' } },
+        'Read a file in an allowed folder. Text is returned as text. PDFs return extracted text. Images return type and dimensions. No approval.',
+        { path: { type: 'string', description: 'File path inside an allowed folder.' } },
         ['path'],
       ),
       async run(args, ctx) {
-        ensureWorkspace(ctx.workspace);
-        return { output: readFileInWorkspace(ctx.workspace, argString(args, 'path')), status: 'ok' };
+        return { output: readAllowedFile(foldersOf(ctx), argString(args, 'path')), status: 'ok' };
+      },
+    },
+    {
+      definition: fn(
+        'search_files',
+        'Search allowed folders by file name and by text content.',
+        { query: { type: 'string', description: 'Name or text to find.' } },
+        ['query'],
+      ),
+      async run(args, ctx) {
+        return { output: searchFiles(foldersOf(ctx), argString(args, 'query')), status: 'ok' };
       },
     },
     {
       definition: fn(
         'write_file',
-        'Write a text file inside the workspace. This waits for Michael to approve it.',
+        'Write a text file inside an allowed folder. Shows a diff and waits for approval.',
         {
-          path: { type: 'string', description: 'File relative to the workspace.' },
+          path: { type: 'string', description: 'File path inside an allowed folder.' },
           content: { type: 'string', description: 'Full file contents to write.' },
         },
         ['path', 'content'],
       ),
       async run(args, ctx) {
-        const file = argString(args, 'path');
         const content = typeof args.content === 'string' ? args.content : '';
-        const blocked = await gate(ctx, 'Write file', `${file}\n\n${preview(content)}`);
+        const planned = writePreview(foldersOf(ctx), argString(args, 'path'), content);
+        const blocked = await gate(ctx, 'Write file', planned.preview);
         if (blocked) return blocked;
-        ensureWorkspace(ctx.workspace);
-        return { output: writeFileInWorkspace(ctx.workspace, file, content), status: 'ok' };
+        ensureWorkspace(path.dirname(planned.file));
+        return { output: writeFileAt(planned.file, content), status: 'ok' };
+      },
+    },
+    {
+      definition: fn(
+        'move_file',
+        'Move or rename a file inside the allowed folders. Waits for approval.',
+        {
+          from: { type: 'string' },
+          to: { type: 'string' },
+        },
+        ['from', 'to'],
+      ),
+      async run(args, ctx) {
+        const detail = movePreview(foldersOf(ctx), argString(args, 'from'), argString(args, 'to'));
+        const blocked = await gate(ctx, 'Move file', detail);
+        if (blocked) return blocked;
+        return { output: movePath(foldersOf(ctx), argString(args, 'from'), argString(args, 'to')), status: 'ok' };
+      },
+    },
+    {
+      definition: fn(
+        'delete_file',
+        'Delete a file or folder inside an allowed folder, but not the allowed folder itself. Waits for approval.',
+        { path: { type: 'string' } },
+        ['path'],
+      ),
+      async run(args, ctx) {
+        const detail = deletePreview(foldersOf(ctx), argString(args, 'path'));
+        const blocked = await gate(ctx, 'Delete', detail);
+        if (blocked) return blocked;
+        return { output: deletePath(foldersOf(ctx), argString(args, 'path')), status: 'ok' };
       },
     },
     {
@@ -75,6 +116,8 @@ export function createTools(): Tool[] {
       ),
       async run(args, ctx) {
         const command = argString(args, 'command');
+        const refusal = gitPushRefusal(command);
+        if (refusal) return { output: refusal, status: 'denied' };
         const assessment = assessCommand(command);
         if (!assessment.safe) {
           const blocked = await gate(ctx, 'Run shell command', command);
@@ -201,6 +244,7 @@ export function createTools(): Tool[] {
         return { output: currentTime(argString(args, 'timezone')), status: 'ok' };
       },
     },
+    ...createGithubTools(),
   ];
 }
 

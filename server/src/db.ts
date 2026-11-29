@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { defaultSettings } from './config.js';
+import { defaultSettings, safeFolders } from './config.js';
 import type { Conversation, MemoryFact, Message, OllamaMessage, Part, Routine, Settings } from './types.js';
 
 interface MessageRow {
@@ -35,15 +35,26 @@ export class AppDatabase {
     const stored = new Map(rows.map((row) => [row.key, row.value]));
     const defaults = defaultSettings();
     const pick = (key: string, fallback: string) => stored.get(key) ?? fallback;
+    const workspace = pick('workspace', defaults.workspace);
+    let parsed: string[] = [];
+    try {
+      const value = JSON.parse(stored.get('allowedFolders') ?? '[]') as unknown;
+      if (Array.isArray(value)) parsed = value.filter((item): item is string => typeof item === 'string');
+    } catch {
+      parsed = [];
+    }
+    const allowedFolders = safeFolders(parsed, workspace);
     return {
       ollamaUrl: pick('ollamaUrl', defaults.ollamaUrl).replace(/\/$/, ''),
       model: pick('model', defaults.model),
       temperature: Number(pick('temperature', String(defaults.temperature))),
-      workspace: pick('workspace', defaults.workspace),
+      workspace: allowedFolders[0] ?? workspace,
+      allowedFolders,
       persona: pick('persona', defaults.persona),
       maxSteps: Number(pick('maxSteps', String(defaults.maxSteps))),
       pinEnabled: stored.get('pinEnabled') === '1',
       pinHash: stored.get('pinHash') ?? '',
+      githubLogin: stored.get('githubLogin') ?? '',
     };
   }
 
@@ -56,7 +67,13 @@ export class AppDatabase {
     if (patch.model !== undefined) write('model', patch.model);
     if (patch.temperature !== undefined) write('temperature', String(patch.temperature));
     if (patch.workspace !== undefined) write('workspace', patch.workspace);
+    if (patch.allowedFolders !== undefined) {
+      const folders = safeFolders(patch.allowedFolders, patch.workspace ?? this.getSettings().workspace);
+      write('allowedFolders', JSON.stringify(folders));
+      write('workspace', folders[0] ?? '');
+    }
     if (patch.persona !== undefined) write('persona', patch.persona);
+    if (patch.githubLogin !== undefined) write('githubLogin', patch.githubLogin);
     if (patch.maxSteps !== undefined) write('maxSteps', String(patch.maxSteps));
     if (patch.pinEnabled !== undefined) write('pinEnabled', patch.pinEnabled ? '1' : '0');
     if (patch.pinHash !== undefined) write('pinHash', patch.pinHash);

@@ -168,11 +168,6 @@ export function SettingsView({
           />
         </label>
         <label>
-          Workspace folder
-          <input value={draft.workspace} onChange={(event) => setDraft({ ...draft, workspace: event.target.value })} />
-          <span className="hint">File tools can only touch this folder. On Windows, something like C:\Users\Michael\Diddlerrr.</span>
-        </label>
-        <label>
           Persona
           <textarea rows={5} value={draft.persona} onChange={(event) => setDraft({ ...draft, persona: event.target.value })} />
         </label>
@@ -192,6 +187,17 @@ export function SettingsView({
           {busy ? 'Saving…' : 'Save settings'}
         </button>
       </form>
+
+      <FilesSection
+        folders={draft.allowedFolders ?? []}
+        onChange={(allowedFolders) => setDraft({ ...draft, allowedFolders })}
+        onSaved={(saved) => {
+          onChange(saved);
+          setDraft(saved);
+        }}
+        onNotify={onNotify}
+      />
+      <GitHubSection login={draft.githubLogin} onLogin={(githubLogin) => setDraft({ ...draft, githubLogin })} onNotify={onNotify} />
 
       <section className="stack lock-card">
         <h2>LAN PIN</h2>
@@ -220,6 +226,203 @@ export function SettingsView({
         </div>
       </section>
     </div>
+  );
+}
+
+function FilesSection({
+  folders,
+  onChange,
+  onSaved,
+  onNotify,
+}: {
+  folders: string[];
+  onChange: (folders: string[]) => void;
+  onSaved: (settings: Settings) => void;
+  onNotify: (message: string) => void;
+}) {
+  const [presets, setPresets] = useState<{ id: string; label: string; path: string }[]>([]);
+  const [custom, setCustom] = useState('');
+
+  useEffect(() => {
+    void api<{ presets: { id: string; label: string; path: string }[] }>('/api/folders/presets')
+      .then((body) => setPresets(body.presets))
+      .catch((error: Error) => onNotify(error.message));
+  }, [onNotify]);
+
+  function add(folder: string) {
+    const next = folder.trim();
+    if (!next || folders.includes(next)) return;
+    onChange([...folders, next]);
+  }
+
+  return (
+    <section className="stack lock-card">
+      <h2>Files</h2>
+      <p className="hint">Diddlerrr can read these folders without asking. Writes, moves, and deletes show an approval card. System folders are refused.</p>
+      <div className="preset-row">
+        {presets.map((preset) => (
+          <button key={preset.id} type="button" className="btn slim" onClick={() => add(preset.path)}>
+            {preset.label}
+          </button>
+        ))}
+      </div>
+      <p className="hint">On Windows those are Documents, Desktop, and Downloads. In Termux, run termux-setup-storage first. Shared storage is /storage/emulated/0.</p>
+      <ul className="plain-list">
+        {folders.map((folder) => (
+          <li key={folder} className="folder-row">
+            <code>{folder}</code>
+            <button type="button" className="btn danger slim" onClick={() => onChange(folders.filter((item) => item !== folder))}>
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!folders.length ? <p className="hint">No folders yet. Add one, then save settings.</p> : null}
+      <label>
+        Custom folder
+        <input value={custom} onChange={(event) => setCustom(event.target.value)} placeholder="C:\Users\Michael\Notes or /storage/emulated/0/Download" />
+      </label>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => {
+          add(custom);
+          setCustom('');
+        }}
+        disabled={!custom.trim()}
+      >
+        Add folder
+      </button>
+      <button
+        type="button"
+        className="btn primary"
+        disabled={!folders.length}
+        onClick={() => {
+          void api<Settings>('/api/settings', { method: 'PUT', body: JSON.stringify({ allowedFolders: folders }) })
+            .then((saved) => {
+              onSaved(saved);
+              onNotify('Folders saved.');
+            })
+            .catch((error: Error) => onNotify(error.message));
+        }}
+      >
+        Save folders
+      </button>
+    </section>
+  );
+}
+
+function GitHubSection({
+  login,
+  onLogin,
+  onNotify,
+}: {
+  login: string;
+  onLogin: (login: string) => void;
+  onNotify: (message: string) => void;
+}) {
+  const [token, setToken] = useState('');
+  const [configured, setConfigured] = useState(false);
+  const [storage, setStorage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void api<{ configured: boolean; login: string; storage: string | null }>('/api/github')
+      .then((body) => {
+        setConfigured(body.configured);
+        setStorage(body.storage);
+        if (body.login) onLogin(body.login);
+      })
+      .catch((error: Error) => onNotify(error.message));
+  }, [onNotify]);
+
+  return (
+    <section className="stack lock-card">
+      <h2>GitHub</h2>
+      <p className="hint">
+        Paste a fine-grained personal access token. It stays on this machine, in the OS keychain when that is available, otherwise in an encrypted file. It is never sent to the model.
+      </p>
+      <p className="hint">
+        Repository access: Contents read and write, Issues read and write, Pull requests read and write. Metadata is included automatically. Choose the repositories the token may see.
+      </p>
+      {configured ? (
+        <p>
+          Connected{login ? ` as ${login}` : ''}. Stored in {storage === 'keychain' ? 'the OS keychain' : 'an encrypted local file'}.
+        </p>
+      ) : (
+        <p className="hint">No token saved.</p>
+      )}
+      <label>
+        Personal access token
+        <input
+          type="password"
+          autoComplete="off"
+          value={token}
+          onChange={(event) => setToken(event.target.value)}
+          placeholder={configured ? 'Paste a new token to replace it' : 'github_pat_…'}
+        />
+      </label>
+      <div className="row-actions">
+        <button
+          type="button"
+          className="btn primary"
+          disabled={busy || token.trim().length < 8}
+          onClick={() => {
+            setBusy(true);
+            void api<{ login: string; storage: string }>('/api/github', { method: 'PUT', body: JSON.stringify({ token }) })
+              .then((body) => {
+                setConfigured(true);
+                setStorage(body.storage);
+                setToken('');
+                onLogin(body.login);
+                onNotify(body.login ? `GitHub connected as ${body.login}.` : 'Token saved. The connection test did not return an account.');
+              })
+              .catch((error: Error) => onNotify(error.message))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Save token
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || !configured}
+          onClick={() => {
+            setBusy(true);
+            void api<{ ok: boolean; login?: string; error?: string }>('/api/github/test', { method: 'POST', body: '{}' })
+              .then((body) => {
+                if (body.ok && body.login) {
+                  onLogin(body.login);
+                  onNotify(`GitHub answered as ${body.login}.`);
+                } else onNotify(body.error || 'GitHub did not accept the token.');
+              })
+              .catch((error: Error) => onNotify(error.message))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Test connection
+        </button>
+        <button
+          type="button"
+          className="btn danger"
+          disabled={busy || !configured}
+          onClick={() => {
+            setBusy(true);
+            void api('/api/github', { method: 'DELETE' })
+              .then(() => {
+                setConfigured(false);
+                setStorage(null);
+                onLogin('');
+                onNotify('GitHub token removed.');
+              })
+              .catch((error: Error) => onNotify(error.message))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Remove
+        </button>
+      </div>
+    </section>
   );
 }
 

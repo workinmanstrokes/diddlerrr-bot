@@ -6,12 +6,15 @@ import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
 import { ApprovalHub } from './approvals.js';
 import { hashPin, hashToken, lockStatus, newToken, noteFailure, noteSuccess, verifyPin, assertPinShape } from './auth.js';
-import { publicSettings } from './config.js';
+import { dataDir, publicSettings } from './config.js';
 import type { AppDatabase } from './db.js';
 import { createOllamaClient, pingOllama } from './agent/ollama.js';
 import { executeTurn } from './agent/turn.js';
 import { runRoutine } from './routines/run.js';
 import { Scheduler } from './routines/scheduler.js';
+import { assertAllowedRoot, folderPresets } from './files/sandbox.js';
+import { githubUser } from './github/api.js';
+import { clearGithubToken, readGithubToken, saveGithubToken } from './secrets.js';
 import { ensureWorkspace } from './tools/files.js';
 import { validateCron } from './tools/cron.js';
 import type { OllamaClient } from './types.js';
@@ -30,6 +33,7 @@ const settingsSchema = z.object({
   model: z.string().trim().max(200).optional(),
   temperature: z.number().min(0).max(2).optional(),
   workspace: z.string().trim().min(1).max(500).optional(),
+  allowedFolders: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
   persona: z.string().max(8000).optional(),
   maxSteps: z.number().int().min(1).max(20).optional(),
 });
@@ -153,6 +157,49 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return { ok: true };
   });
 
+  app.get('/api/folders/presets', async () => ({ presets: folderPresets() }));
+
+  app.get('/api/github', async () => {
+    const token = await readGithubToken();
+    const file = path.join(dataDir(), 'github.token');
+    return {
+      configured: Boolean(token),
+      login: db.getSettings().githubLogin,
+      storage: token ? (fs.existsSync(file) ? 'file' : 'keychain') : null,
+    };
+  });
+
+  app.put('/api/github', async (request) => {
+    const body = z.object({ token: z.string().trim().min(8).max(300) }).parse(request.body);
+    const storage = await saveGithubToken(body.token);
+    let login = '';
+    try {
+      login = (await githubUser(body.token)).login;
+      db.updateSettings({ githubLogin: login });
+    } catch {
+      db.updateSettings({ githubLogin: '' });
+    }
+    return { configured: true, storage, login };
+  });
+
+  app.delete('/api/github', async () => {
+    await clearGithubToken();
+    db.updateSettings({ githubLogin: '' });
+    return { configured: false, login: '', storage: null };
+  });
+
+  app.post('/api/github/test', async () => {
+    const token = await readGithubToken();
+    if (!token) throw new HttpError(400, 'Save a token first.');
+    try {
+      const user = await githubUser(token);
+      db.updateSettings({ githubLogin: user.login });
+      return { ok: true, login: user.login };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'GitHub rejected the token.' };
+    }
+  });
+
   app.get('/api/settings', async () => publicSettings(db.getSettings()));
 
   app.put('/api/settings', async (request) => {
@@ -160,11 +207,21 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     if (patch.ollamaUrl && !/^https?:\/\//i.test(patch.ollamaUrl)) {
       throw new HttpError(400, 'Ollama URL must start with http:// or https://');
     }
-    if (patch.workspace) {
+    if (patch.allowedFolders) {
       try {
-        ensureWorkspace(patch.workspace);
-      } catch {
-        throw new HttpError(400, 'Could not create that workspace folder.');
+        patch.allowedFolders = patch.allowedFolders.map((folder) => assertAllowedRoot(folder));
+        for (const folder of patch.allowedFolders) ensureWorkspace(folder);
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : 'Could not use that folder.');
+      }
+    } else if (patch.workspace) {
+      try {
+        const folder = assertAllowedRoot(patch.workspace);
+        ensureWorkspace(folder);
+        patch.workspace = folder;
+        patch.allowedFolders = [folder];
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : 'Could not create that workspace folder.');
       }
     }
     return publicSettings(db.updateSettings(patch));
