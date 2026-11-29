@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assertBranchName, github, parseRepo } from '../github/api.js';
+import { assertBranchName, explainRepoCreateError, github, parseRepo, planRepositoryCreate } from '../github/api.js';
 import { redactSecrets } from '../redact.js';
 import type { Tool, ToolContext, ToolResult } from '../types.js';
 import { argString } from '../util.js';
@@ -195,6 +195,38 @@ export function createGithubTools(): Tool[] {
       });
       return `Merged #${number}.`;
     }, ['repo', 'number']),
+    tool('github_create_repo', 'Create a new GitHub repository. Defaults to a private repository under the workinmanstrokes organization. Pass org "user" to create it on the signed-in account. Always waits for approval. Never shows the token.', {
+      name: { type: 'string', description: 'Repository name.' },
+      description: { type: 'string', description: 'Optional description.' },
+      private: { type: 'boolean', description: 'Defaults to true.' },
+      visibility: { type: 'string', description: 'private or public. Defaults to private.' },
+      readme: { type: 'boolean', description: 'Start the repository with a README.' },
+      org: { type: 'string', description: 'Organization. Defaults to workinmanstrokes. Use user for the signed-in account.' },
+    }, async (args, ctx) => {
+      const plan = planRepositoryCreate({
+        name: argString(args, 'name'),
+        description: argString(args, 'description'),
+        private: typeof args.private === 'boolean' ? args.private : undefined,
+        visibility: argString(args, 'visibility'),
+        readme: args.readme === true,
+        org: argString(args, 'org') || undefined,
+      });
+      const token = await tokenOf(ctx);
+      const blocked = await gate(ctx, 'Create repository', plan.summary);
+      if (blocked) return blocked;
+      try {
+        const created = (await github(token, plan.endpoint, {
+          method: 'POST',
+          body: JSON.stringify(plan.body),
+        })) as { full_name?: string; html_url?: string };
+        return `Created ${created.full_name}: ${created.html_url}`;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        const status = Number(/^GitHub (\d+)/.exec(message)?.[1] ?? 0);
+        const explained = explainRepoCreateError(status);
+        throw new Error(explained ?? message);
+      }
+    }, ['name']),
     tool('git_clone_or_pull', 'Clone a GitHub repository into an allowed folder, or pull an existing clone there. Waits for approval. The token is not shown.', {
       repo: { type: 'string' },
       path: { type: 'string', description: 'Destination folder inside an allowed folder.' },

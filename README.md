@@ -123,7 +123,10 @@ In Settings, **Files** is the list of folders Diddlerrr may touch. Presets are D
 - Contents: Read and write
 - Issues: Read and write
 - Pull requests: Read and write
+- Administration: Read and write (required to create a new repository)
 - Metadata: Read (GitHub adds this automatically)
+
+Creating a repository under an organization also needs that organization selected as the token's resource owner. Creating one on your user account needs the resource owner set to your user. The default organization is `workinmanstrokes`. Say "user" when the new repo should belong to the signed-in account. Creation always asks in the chat first, and the card does not show the token.
 
 The token is stored in Windows Credential Manager when that is available. Otherwise it is encrypted in `data/github.token`, with the key in `data/secret.key`. It is not written into the chat database, logs, or the prompt sent to the model. Use **Test connection** to confirm the account. Clone and pull still ask for approval, and the card does not show the token. Diddlerrr will not commit to the default branch, force-push, or merge a pull request unless you approve that merge in the chat.
 
