@@ -138,7 +138,8 @@ export type AgentEvent =
   | { type: 'token'; text: string }
   | { type: 'tool_start'; id: string; name: string; args: unknown }
   | { type: 'tool_end'; id: string; name: string; args: unknown; result: string; status: ToolStatus }
-  | { type: 'notice'; text: string };
+  | { type: 'notice'; text: string }
+  | { type: 'usage'; promptTokens: number; completionTokens: number };
 
 export interface OllamaChatRequest {
   model: string;
@@ -154,6 +155,7 @@ export interface OllamaChatResponse {
   content: string;
   thinking: string;
   toolCalls: NormalizedCall[];
+  usage?: { promptTokens: number; completionTokens: number };
 }
 
 export interface OllamaClient {

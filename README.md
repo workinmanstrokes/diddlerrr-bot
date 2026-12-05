@@ -82,7 +82,7 @@ The model calls tools, sees the result, and keeps going until it has an answer o
 | Tool | Notes |
 | --- | --- |
 | List / read / search files | Any folder you allow in Settings. Reads do not ask. PDFs return extracted text. Images return type and dimensions. |
-| Write / move / delete | Same folders. Each one shows an approval card with a diff or a preview. The allowed folder itself cannot be deleted. |
+| Write / move / delete | Same folders. Each one shows one approval card: a short summary, the diff or preview, and Deny / Approve. Raw arguments stay under Details. The allowed folder itself cannot be deleted. |
 | Shell | PowerShell on Windows, bash elsewhere. `pwd`, `ls`, `dir`, `Get-ChildItem`, `Get-Content`, `git status`, `git diff`, `git log`, and version checks run immediately. Anything else waits for approval. Force-push and a push to `main` or `master` are refused. |
 | GitHub | Fine-grained personal access token saved in Settings. List repos, read files and trees, search code, read issues and pull requests, create a branch, commit, open a pull request, and comment. Commits never land on the default branch. Merging asks in the chat. Clone and pull land in an allowed folder and ask first. |
 | Web search and fetch | DuckDuckGo's HTML results and a plain-text read of a public page. No API key. |
@@ -90,7 +90,7 @@ The model calls tools, sees the result, and keeps going until it has an answer o
 | Routines | A 5-field cron schedule runs a saved prompt and posts the reply into that routine's chat. Scheduled runs cannot approve shell commands or file writes; do those from the chat. |
 | Calculate / time | Arithmetic, and the clock in the PC timezone or an IANA timezone you name. |
 
-Approve and Deny show up as a card in the chat. Closing the page or pressing Stop denies anything still waiting.
+A write or a shell command shows one card while it waits: a readable summary, the diff or the command, and Deny / Approve. The raw tool arguments are not in that card's main view. They sit under Details, collapsed. Closing the page or pressing Stop denies anything still waiting.
 
 ## Where things live
 
@@ -142,4 +142,57 @@ npm run dev
 
 `npm run dev` restarts the server when server code changes. Rebuild the page with `npm run build:client` (or `npm start`) after UI changes. GitHub Actions runs lint, typecheck, unit tests, and the production build.
 
-Tests cover the agent loop with a fake Ollama: streaming, tool calls, the step limit, unknown tools, cancellation, and a denied approval. They also cover the shell allowlist, the workspace path jail, the calculator, cron checks, search-result parsing, memory ranking, and the PIN lock.
+Tests cover the agent loop with a fake Ollama: streaming, tool calls, the step limit, unknown tools, cancellation, and a denied approval. They also cover the shell allowlist, the workspace path jail, the calculator, cron checks, search-result parsing, memory ranking, the PIN lock, and the approval card. A scripted session is covered against a mocked Ollama. That does not replace the run on your PC, below.
+
+## Real session on this PC
+
+This runs four steps through the bot that is already open: ask the time, read a file, write a file, and create a routine. The write waits for Approve in the browser. `--auto-approve` sends that approval from the script instead. Each step is appended to `logs/` as JSON lines, plus a short markdown summary (time, latency, tokens when Ollama reports them, the answer, tool calls, and errors). `logs/` is not committed.
+
+The defaults are model `qwen2.5:14b` and Ollama at `http://localhost:11434`. Flags and the environment override them. The script puts those values in Settings for the run, then restores what you had.
+
+Use Node 22 from fnm. Start the bot in one PowerShell window and leave it open:
+
+```powershell
+fnm use 22
+node -v
+npm start
+```
+
+If `node` is not 22 yet, load fnm and switch:
+
+```powershell
+fnm env --use-on-cd | Out-String | Invoke-Expression
+fnm use 22
+node -v
+```
+
+Open `http://127.0.0.1:8787`. In a second window, from this folder:
+
+```powershell
+fnm use 22
+npm run session
+```
+
+That is the command to run. To name the model and Ollama URL yourself:
+
+```powershell
+npm run session -- --model qwen2.5:14b --ollama http://localhost:11434
+```
+
+To approve the write without clicking:
+
+```powershell
+npm run session -- --auto-approve
+```
+
+The card expires after 3 minutes. A yearly routine named `session-check-…` (cron `0 0 1 1 *`) is left in Routines; delete it there if you do not want it. The read and write files are `diddlerrr-session-read.txt` and `diddlerrr-session-write.txt` in the workspace folder.
+
+If a PIN is on:
+
+```powershell
+$env:DIDDLERRR_PIN = "1234"
+npm run session
+Remove-Item Env:DIDDLERRR_PIN
+```
+
+`npm run session -- --help` prints the same flags.

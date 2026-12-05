@@ -1,7 +1,24 @@
-export class ApprovalHub {
-  private readonly pending = new Map<string, (approved: boolean) => void>();
+interface Waiting {
+  finish: (approved: boolean) => void;
+  title: string;
+  detail: string;
+}
 
-  wait(id: string, signal?: AbortSignal, timeoutMs = 180_000): Promise<boolean> {
+export interface PendingApproval {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export class ApprovalHub {
+  private readonly pending = new Map<string, Waiting>();
+
+  wait(
+    id: string,
+    signal?: AbortSignal,
+    timeoutMs = 180_000,
+    meta?: { title: string; detail: string },
+  ): Promise<boolean> {
     return new Promise((resolve) => {
       let settled = false;
       const finish = (approved: boolean) => {
@@ -19,14 +36,26 @@ export class ApprovalHub {
         return;
       }
       signal?.addEventListener('abort', onAbort);
-      this.pending.set(id, finish);
+      this.pending.set(id, {
+        finish,
+        title: meta?.title ?? '',
+        detail: meta?.detail ?? '',
+      });
     });
   }
 
+  list(): PendingApproval[] {
+    return [...this.pending.entries()].map(([id, item]) => ({
+      id,
+      title: item.title,
+      detail: item.detail,
+    }));
+  }
+
   decide(id: string, approved: boolean): boolean {
-    const finish = this.pending.get(id);
-    if (!finish) return false;
-    finish(approved);
+    const item = this.pending.get(id);
+    if (!item) return false;
+    item.finish(approved);
     return true;
   }
 }
