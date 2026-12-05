@@ -11,6 +11,8 @@ interface OllamaChunk {
   };
   error?: string;
   done?: boolean;
+  prompt_eval_count?: number;
+  eval_count?: number;
 }
 
 export function createOllamaClient(getBaseUrl: () => string): OllamaClient {
@@ -45,6 +47,8 @@ export function createOllamaClient(getBaseUrl: () => string): OllamaClient {
 
       let content = '';
       let thinking = '';
+      let promptTokens: number | undefined;
+      let completionTokens: number | undefined;
       const toolCalls: NormalizedCall[] = [];
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -60,6 +64,8 @@ export function createOllamaClient(getBaseUrl: () => string): OllamaClient {
           return;
         }
         if (chunk.error) throw new Error(chunk.error);
+        if (typeof chunk.prompt_eval_count === 'number') promptTokens = chunk.prompt_eval_count;
+        if (typeof chunk.eval_count === 'number') completionTokens = chunk.eval_count;
         const message = chunk.message;
         if (message?.thinking) {
           thinking += message.thinking;
@@ -89,7 +95,14 @@ export function createOllamaClient(getBaseUrl: () => string): OllamaClient {
         reader.releaseLock();
       }
 
-      return { content, thinking, toolCalls: dedupeCalls(toolCalls) };
+      return {
+        content,
+        thinking,
+        toolCalls: dedupeCalls(toolCalls),
+        ...(promptTokens !== undefined || completionTokens !== undefined
+          ? { usage: { promptTokens: promptTokens ?? 0, completionTokens: completionTokens ?? 0 } }
+          : {}),
+      };
     },
     async listModels() {
       const base = getBaseUrl().replace(/\/$/, '');

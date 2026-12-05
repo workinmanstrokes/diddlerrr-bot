@@ -323,6 +323,8 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     return { started: true };
   });
 
+  app.get('/api/approvals/pending', async () => approvals.list());
+
   app.post('/api/approvals/:id', async (request) => {
     const { id } = request.params as { id: string };
     const body = z.object({ approved: z.boolean() }).parse(request.body);

@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkGfm from 'remark-gfm';
+import { isDiffText, pairAwaitingTools, toolSummary, viewItems, type ApprovalCardModel } from '../approvalView';
 import type { Part } from '../types';
 
 const LABELS: Record<string, string> = {
@@ -81,7 +82,7 @@ function statusLabel(status: string): string {
   if (status === 'denied') return 'Denied';
   if (status === 'error') return 'Failed';
   if (status === 'approved') return 'Approved';
-  if (status === 'pending') return 'Needs you';
+  if (status === 'pending') return 'Waiting for you';
   return status;
 }
 
@@ -96,7 +97,12 @@ export function MessageBody({
 }) {
   const lastText = [...parts].reverse().findIndex((part) => part.type === 'text');
   const lastTextIndex = lastText === -1 ? -1 : parts.length - 1 - lastText;
-  const tools = parts.filter((part): part is Extract<Part, { type: 'tool' }> => part.type === 'tool');
+  const hidden = new Set(pairAwaitingTools(parts).values());
+  const tools = parts.filter(
+    (part, index): part is Extract<Part, { type: 'tool' }> => part.type === 'tool' && !hidden.has(index),
+  );
+  const items = viewItems(parts);
+  const waiting = parts.some((part) => part.type === 'approval' && part.status === 'pending');
   return (
     <div className="parts">
       {tools.length ? (
@@ -108,22 +114,22 @@ export function MessageBody({
           ))}
         </div>
       ) : null}
-      {parts.map((part, index) => {
-        if (part.type === 'text') {
-          const caret = live && index === lastTextIndex;
+      {items.map((item) => {
+        if (item.kind === 'text') {
+          const caret = live && item.index === lastTextIndex;
           return (
-            <div key={`text-${index}`} className={caret ? 'md caret' : 'md'}>
+            <div key={item.key} className={caret ? 'md caret' : 'md'}>
               <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={markdownComponents}>
-                {part.text || (caret ? ' ' : '')}
+                {item.text || (caret ? ' ' : '')}
               </ReactMarkdown>
             </div>
           );
         }
-        if (part.type === 'thinking') return <Thinking key={`think-${index}`} text={part.text} />;
-        if (part.type === 'tool') return <ToolCard key={part.id || index} part={part} />;
-        return <ApprovalCard key={part.id} part={part} live={live} onDecide={onDecide} />;
+        if (item.kind === 'thinking') return <Thinking key={item.key} text={item.text} />;
+        if (item.kind === 'tool') return <ToolCard key={item.key} part={item.part} />;
+        return <ApprovalCard key={item.key} card={item.card} onDecide={onDecide} />;
       })}
-      {live && !parts.some((part) => part.type === 'text') ? <div className="md caret waiting"> </div> : null}
+      {live && !waiting && !parts.some((part) => part.type === 'text') ? <div className="md caret waiting"> </div> : null}
     </div>
   );
 }
@@ -142,9 +148,10 @@ function Thinking({ text }: { text: string }) {
 }
 
 function ToolCard({ part }: { part: Extract<Part, { type: 'tool' }> }) {
-  const interesting = part.status === 'error' || part.status === 'running' || part.status === 'awaiting_approval';
-  const [open, setOpen] = useState(interesting);
-  const args = JSON.stringify(part.args ?? {}, null, 2);
+  const [open, setOpen] = useState(part.status === 'error');
+  const details = formatToolDetails(part.args);
+  const summary = toolSummary(part.name, part.args, LABELS[part.name] ?? part.name);
+  const waiting = part.status === 'running' || part.status === 'awaiting_approval';
   return (
     <div className={`tool-card status-${part.status}`}>
       <button type="button" className="tool-head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
@@ -154,42 +161,65 @@ function ToolCard({ part }: { part: Extract<Part, { type: 'tool' }> }) {
           {open ? '▾' : '▸'}
         </span>
       </button>
+      {!open && waiting ? <p className="approval-hint">{summary}</p> : null}
       {open ? (
         <div className="tool-body">
-          {args !== '{}' ? <pre>{args}</pre> : null}
           {part.result ? <pre>{part.result}</pre> : <p className="hint">Waiting for the result.</p>}
+          {details ? (
+            <details className="approval-details">
+              <summary>Details</summary>
+              <pre className="approval-raw">{details}</pre>
+            </details>
+          ) : null}
         </div>
       ) : null}
     </div>
   );
 }
 
+function formatToolDetails(args: unknown): string {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return '';
+  if (!Object.keys(args).length) return '';
+  return JSON.stringify(args, null, 2);
+}
+
 function ApprovalCard({
-  part,
+  card,
   onDecide,
 }: {
-  part: Extract<Part, { type: 'approval' }>;
-  live?: boolean;
+  card: ApprovalCardModel;
   onDecide?: (id: string, approved: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const pending = part.status === 'pending';
+  const pending = card.status === 'pending';
   return (
-    <div className={`approval status-${part.status}`}>
+    <div className={`approval status-${card.status}`} data-approval-card="true" data-approval-id={card.id}>
       <div className="approval-top">
-        <strong>{part.title}</strong>
-        <span className={`status status-${part.status}`}>{statusLabel(part.status)}</span>
+        <div className="approval-id">
+          {card.kicker !== card.heading ? <span className="approval-kicker">{card.kicker}</span> : null}
+          <strong>{card.heading}</strong>
+        </div>
+        <span className={`status status-${card.status}`}>{statusLabel(card.status)}</span>
       </div>
-      <pre>{part.detail}</pre>
+      {pending ? <p className="approval-hint">{card.hint}</p> : null}
+      <ApprovalBody text={card.body} />
+      {card.details ? (
+        <details className="approval-details">
+          <summary>Details</summary>
+          <pre className="approval-raw">{card.details}</pre>
+        </details>
+      ) : null}
       {pending ? (
         <div className="approval-actions">
           <button
             type="button"
             className="btn"
+            data-decision="deny"
+            aria-label={`Deny ${card.heading}`}
             disabled={busy}
             onClick={() => {
               setBusy(true);
-              onDecide?.(part.id, false);
+              onDecide?.(card.id, false);
             }}
           >
             Deny
@@ -197,17 +227,51 @@ function ApprovalCard({
           <button
             type="button"
             className="btn primary"
+            data-decision="approve"
+            aria-label={`Approve ${card.heading}`}
             disabled={busy}
             onClick={() => {
               setBusy(true);
-              onDecide?.(part.id, true);
+              onDecide?.(card.id, true);
             }}
           >
             Approve
           </button>
         </div>
       ) : null}
-      {part.status === 'denied' ? <p className="hint">You denied this.</p> : null}
+      {card.status === 'denied' ? <p className="hint">You denied this.</p> : null}
     </div>
   );
+}
+
+function ApprovalBody({ text }: { text: string }) {
+  if (!text.trim()) return null;
+  if (!isDiffText(text)) return <pre className="approval-body">{text}</pre>;
+  const lines = text.split('\n');
+  return (
+    <pre className="approval-body">
+      {lines.map((line, index) => (
+        <span key={`${index}-${line.slice(0, 12)}`} className={diffClass(line)}>
+          {line}
+          {index < lines.length - 1 ? '\n' : ''}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
+function diffClass(line: string): string | undefined {
+  if (
+    line.startsWith('+++') ||
+    line.startsWith('---') ||
+    line.startsWith('New file ') ||
+    line.startsWith('Delete ') ||
+    line === 'Move' ||
+    line.startsWith('→')
+  ) {
+    return 'diff-meta';
+  }
+  if (line.startsWith('+')) return 'diff-add';
+  if (line.startsWith('-')) return 'diff-del';
+  return undefined;
 }
