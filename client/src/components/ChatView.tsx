@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, streamChat } from '../api';
+import { pendingNotOnScreen } from '../approvalView';
 import { applyLive, emptyLive, visibleParts, type LiveState } from '../live';
-import type { ChatMessage, Settings } from '../types';
+import type { ChatMessage, Part, Settings } from '../types';
 import { Icon } from './Brand';
 import { MessageBody } from './MessageBody';
 
@@ -27,6 +28,7 @@ export function ChatView({
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<LiveState | null>(null);
+  const [pending, setPending] = useState<{ id: string; title: string; detail: string }[]>([]);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -56,9 +58,32 @@ export function ChatView({
   }, [conversationId, loadedFor]);
 
   useEffect(() => {
+    let stop = false;
+    const tick = () => {
+      api<{ id: string; title: string; detail: string }[]>('/api/approvals/pending')
+        .then((rows) => {
+          if (!stop) setPending(rows);
+        })
+        .catch(() => {
+          if (!stop) setPending([]);
+        });
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const liveParts = live ? visibleParts(live) : [];
+  const extras = pendingNotOnScreen(pending, [...messages.flatMap((message) => message.parts), ...liveParts]);
+  const extraKey = extras.map((item) => item.id).join(',');
+
+  useEffect(() => {
     if (!stick.current || !scroller.current) return;
     scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [messages, live]);
+  }, [messages, live, extraKey]);
 
   function resize(element: HTMLTextAreaElement) {
     element.style.height = 'auto';
@@ -67,6 +92,7 @@ export function ChatView({
 
   async function decide(id: string, approved: boolean) {
     const status = approved ? 'approved' : 'denied';
+    setPending((current) => current.filter((item) => item.id !== id));
     setLive((current) => (current ? applyLive(current, 'approval_result', { id, status }) : current));
     setMessages((current) =>
       current.map((message) => ({
@@ -150,7 +176,7 @@ export function ChatView({
     }
   }
 
-  const showEmpty = messages.length === 0 && !live;
+  const showEmpty = messages.length === 0 && !live && extras.length === 0;
   return (
     <div className="chat">
       <div
@@ -189,9 +215,14 @@ export function ChatView({
           )}
           {live ? (
             <article className="msg-assistant" aria-busy="true">
-              <MessageBody parts={visibleParts(live)} live onDecide={(id, approved) => void decide(id, approved)} />
+              <MessageBody parts={liveParts} live onDecide={(id, approved) => void decide(id, approved)} />
             </article>
           ) : null}
+          {extras.map((item) => (
+            <article key={item.id} className="msg-assistant" aria-live="polite">
+              <MessageBody parts={pendingParts(item)} onDecide={(id, approved) => void decide(id, approved)} />
+            </article>
+          ))}
         </div>
       </div>
       <form
@@ -241,4 +272,8 @@ export function ChatView({
       </div>
     </div>
   );
+}
+
+function pendingParts(item: { id: string; title: string; detail: string }): Part[] {
+  return [{ type: 'approval', id: item.id, title: item.title, detail: item.detail, status: 'pending' }];
 }

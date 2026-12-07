@@ -44,6 +44,14 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
       throw error;
     }
 
+    if (response.usage) {
+      input.onEvent?.({
+        type: 'usage',
+        promptTokens: response.usage.promptTokens,
+        completionTokens: response.usage.completionTokens,
+      });
+    }
+
     if (response.toolCalls.length === 0) {
       finalText = response.content;
       input.messages.push({

@@ -85,8 +85,9 @@ export async function executeTurn(input: TurnInput): Promise<TurnResult> {
       const id = randomUUID();
       const detail = redactSecrets(request.detail);
       parts.push({ type: 'approval', id, title: request.title, detail, status: 'pending' });
+      const pending = input.approvals.wait(id, input.signal, undefined, { title: request.title, detail });
       input.onApproval?.({ id, title: request.title, detail });
-      const approved = await input.approvals.wait(id, input.signal);
+      const approved = await pending;
       const part = parts.find((item) => item.type === 'approval' && item.id === id);
       if (part && part.type === 'approval') part.status = approved ? 'approved' : 'denied';
       input.onEvent?.({ type: 'approval_result', id, status: approved ? 'approved' : 'denied' });

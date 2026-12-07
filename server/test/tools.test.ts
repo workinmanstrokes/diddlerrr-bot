@@ -5,10 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { calculate, formatResult } from '../src/tools/calc.js';
 import { validateCron } from '../src/tools/cron.js';
 import { listFiles, readFileInWorkspace, resolveInWorkspace, writeFileInWorkspace } from '../src/tools/files.js';
+import { createTools } from '../src/tools/registry.js';
 import { assessCommand } from '../src/tools/shell.js';
 import { assertFetchableUrl, htmlToText, parseDuckDuckGo } from '../src/tools/web.js';
 import { rankFacts } from '../src/agent/prompt.js';
-import type { MemoryFact } from '../src/types.js';
+import type { MemoryFact, ToolContext } from '../src/types.js';
 
 describe('shell allowlist', () => {
   it('allows read-only commands', () => {
@@ -104,3 +105,74 @@ describe('memory ranking', () => {
     expect(rankFacts(facts, 'zzzz', 8).map((fact) => fact.id)).toEqual(['1', '2', '3']);
   });
 });
+
+describe('approval gate', () => {
+  const tools = createTools();
+  const write = tools.find((tool) => tool.definition.function.name === 'write_file');
+  const shell = tools.find((tool) => tool.definition.function.name === 'run_shell');
+  if (!write || !shell) throw new Error('missing tools');
+
+  it('does not write a file until the approval is accepted', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'diddlerrr-gate-'));
+    const target = path.join(root, 'notes.txt');
+    const denied = await write.run({ path: 'notes.txt', content: 'nope' }, gateContext(root, async () => false));
+    expect(denied.status).toBe('denied');
+    expect(fs.existsSync(target)).toBe(false);
+
+    let title = '';
+    const approved = await write.run(
+      { path: 'notes.txt', content: 'yes' },
+      gateContext(root, async (input) => {
+        title = input.title;
+        expect(input.detail).toContain('notes.txt');
+        expect(input.detail).toContain('yes');
+        return true;
+      }),
+    );
+    expect(title).toBe('Write file');
+    expect(approved.status).toBe('ok');
+    expect(fs.readFileSync(target, 'utf8')).toBe('yes');
+  });
+
+  it('does not write during an unattended routine', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'diddlerrr-gate-'));
+    const result = await write.run(
+      { path: 'notes.txt', content: 'nope' },
+      gateContext(root, async () => true, true),
+    );
+    expect(result.status).toBe('denied');
+    expect(result.output).toMatch(/cannot run actions that need approval/);
+    expect(fs.existsSync(path.join(root, 'notes.txt'))).toBe(false);
+  });
+
+  it('does not run a shell command until the approval is accepted', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'diddlerrr-gate-'));
+    const marker = path.join(root, 'marker.txt');
+    const command = process.platform === 'win32' ? `Set-Content -Path "${marker}" -Value x` : `touch ${marker}`;
+    const denied = await shell.run({ command }, gateContext(root, async (input) => {
+      expect(input.title).toBe('Run shell command');
+      expect(input.detail).toBe(command);
+      return false;
+    }));
+    expect(denied.status).toBe('denied');
+    expect(fs.existsSync(marker)).toBe(false);
+
+    const approved = await shell.run({ command }, gateContext(root, async () => true));
+    expect(approved.status).toBe('ok');
+    expect(fs.existsSync(marker)).toBe(true);
+  });
+});
+
+function gateContext(root: string, requestApproval: ToolContext['requestApproval'], unattended = false): ToolContext {
+  return {
+    workspace: root,
+    folders: [root],
+    unattended,
+    requestApproval,
+    remember: () => 'saved',
+    recall: () => 'none',
+    createRoutine: () => 'created',
+    listRoutines: () => 'none',
+    deleteRoutine: () => 'deleted',
+  };
+}
