@@ -160,7 +160,7 @@ describe('approval gate', () => {
     const approved = await shell.run({ command }, gateContext(root, async () => true));
     expect(approved.status).toBe('ok');
     expect(fs.existsSync(marker)).toBe(true);
-  });
+  }, 30_000); // starts a real shell, which can take over 5 s on a busy Windows PC
 });
 
 function gateContext(root: string, requestApproval: ToolContext['requestApproval'], unattended = false): ToolContext {

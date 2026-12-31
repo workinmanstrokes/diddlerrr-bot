@@ -12,10 +12,11 @@ import { gitPushRefusal } from '../src/tools/shell.js';
 
 describe('path sandbox', () => {
   it('blocks system folders and path escapes', () => {
-    expect(isSystemPath('/etc')).toBe(true);
-    expect(isSystemPath('/usr/bin')).toBe(true);
+    // '/etc' means C:\\etc on Windows, so each platform checks its own system folders.
+    const system = process.platform === 'win32' ? ['C:\\Windows', 'C:\\Program Files\\Common Files'] : ['/etc', '/usr/bin'];
+    for (const folder of system) expect(isSystemPath(folder)).toBe(true);
     expect(isSystemPath(os.homedir())).toBe(false);
-    expect(() => assertAllowedRoot('/etc')).toThrow(/system/);
+    expect(() => assertAllowedRoot(system[0])).toThrow(/system/);
 
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'diddlerrr-sandbox-'));
     fs.writeFileSync(path.join(root, 'notes.txt'), 'hello');
